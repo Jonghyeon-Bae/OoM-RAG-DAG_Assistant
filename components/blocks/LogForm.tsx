@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { PREFILL_KEY } from "@/components/blocks/PrefillLink";
 import { Check, ChevronDown, GitBranch } from "lucide-react";
 import { ResponsiveSheet } from "@/components/ui/ResponsiveSheet";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,12 @@ export function LogForm({ wsId, candidates, onCreated, initialParent, initialPre
   const [bodyLen, setBodyLen] = useState(0); // 본문 글자 수 표시(서버 상한 5,000)
   const [parent, setParent] = useState<string>(initialParent && candidates.some((c) => String(c.id) === initialParent) ? initialParent : ROOT);
   const [title, setTitle] = useState("");
+  // 대시보드 "답을 못 한 질문 → 로그 등록"이 건넨 글을 제목 칸에 한 번 채운다(PrefillLink). 읽으면 지운다
+  useEffect(() => {
+    let v: string | null = null;
+    try { v = sessionStorage.getItem(PREFILL_KEY); if (v) sessionStorage.removeItem(PREFILL_KEY); } catch { v = null; }
+    if (v) Promise.resolve(v).then(setTitle);
+  }, []);
   const [resolveRoot, setResolveRoot] = useState(false);
   const [preview, setPreview] = useState<Chain | null>(initialPreview ?? null);
   const [busy, setBusy] = useState(false);
