@@ -157,7 +157,11 @@ export interface DashboardSummary {
   search_time: {
     before_min: number;
     after_min: number;
-    by_intent: { intent: Intent; before_min: number; after_min: number }[];
+    // 초 값과 단축률은 실측값 행에만 온다(백엔드 PR #104). 없으면 분 값으로 계산한다
+    before_sec?: number;
+    after_sec?: number;
+    reduction_pct?: number;
+    by_intent: { intent: Intent; before_min: number; after_min: number; before_sec?: number; after_sec?: number }[];
   } | null;
   eval: { faithfulness: number | null; answer_relevance: number | null; dataset_version: string | null; run_at: string | null };
   logs: { total: number; week: number; open_roots: number; resolved_roots: number; refine_failed: number };
