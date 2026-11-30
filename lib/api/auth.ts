@@ -78,7 +78,7 @@ export async function privacyPolicy(): Promise<string | null> {
 }
 
 /** 로그인 뒤 어디로 가는지 한 곳에서 결정 (FE-008 §1 B·D 공용) */
-export function nextPathFor(m: Me, section = "timeline"): string {
+export function nextPathFor(m: Me, section = "assistant"): string {
   if (m.consent_required) return "/gate/consent";
   if (m.must_change_password) return "/gate/password";
   const wsId = m.workspace_id ?? m.workspaces[0]?.id;

@@ -12,7 +12,7 @@ export async function requireWorkspace(wsId: number): Promise<Me> {
   if (!me.workspaces.some((w) => w.id === wsId)) {
     const home = me.workspace_id ?? me.workspaces[0]?.id;
     if (!home) redirect("/gate/no-workspace");
-    redirect(`/w/${home}/timeline`);
+    redirect(`/w/${home}/assistant`);
   }
   return me;
 }
