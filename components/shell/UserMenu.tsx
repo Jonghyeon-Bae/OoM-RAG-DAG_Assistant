@@ -15,7 +15,7 @@ export function UserMenu({ me, wsId }: { me: Me; wsId: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   // /w/{id}/{section...} 에서 section 만 떼어 다른 워크스페이스의 같은 화면으로
-  const section = pathname.replace(/^\/w\/\d+\/?/, "") || "timeline";
+  const section = pathname.replace(/^\/w\/\d+\/?/, "") || "assistant";
   const current = me.workspaces.find((w) => w.id === wsId);
   useEffect(() => {
     if (!open) return;
