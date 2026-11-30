@@ -8,6 +8,13 @@ import { PrefillLink } from "@/components/blocks/PrefillLink";
 const intentLabel: Record<Intent, string> = { policy: "규정 확인", troubleshoot: "장애 해결", both: "규정 + 해결 사례" };
 const fmtHours = (h: number) => (h < 1 ? `${Math.round(h * 60)}분` : h < 48 ? `${h.toFixed(1)}시간` : `${(h / 24).toFixed(1)}일`);
 const fmtAt = (iso: string) => fmtKst(iso, "M. D. HH:mm");
+// 탐색 시간 표기: 60초 이상은 "1분 1초", 미만은 "13초". 초 값이 없는 응답은 분 값으로 계산한다
+const fmtDur = (sec: number) => {
+  const s = Math.round(sec);
+  if (s < 60) return `${s}초`;
+  return s % 60 === 0 ? `${s / 60}분` : `${Math.floor(s / 60)}분 ${s % 60}초`;
+};
+const secOf = (sec: number | undefined, min: number) => sec ?? min * 60;
 
 function Kpi({ label, value, sub, subTone = "neutral", sample = false }: { label: string; value: React.ReactNode; sub?: string; subTone?: "neutral" | "fail" | "primary"; sample?: boolean }) {
   return (
@@ -49,7 +56,7 @@ function RetrievalCard({ r }: { r: DashboardSummary["retrieval"] }) {
 
 // B-51: 유형별 탐색 시간 before/after 막대 (CSS). 축은 공통 최대값 기준.
 function CompareBars({ rows }: { rows: NonNullable<DashboardSummary["search_time"]>["by_intent"] }) {
-  const max = Math.max(...rows.flatMap((r) => [r.before_min, r.after_min]), 1);
+  const max = Math.max(...rows.flatMap((r) => [secOf(r.before_sec, r.before_min), secOf(r.after_sec, r.after_min)]), 1);
   const w = (v: number) => `${Math.max(2, (v / max) * 100)}%`;
   return (
     <div className="flex flex-col gap-5">
@@ -58,12 +65,12 @@ function CompareBars({ rows }: { rows: NonNullable<DashboardSummary["search_time
           <div className="text-sm text-ink">{intentLabel[r.intent]}</div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
-              <div className="h-3 rounded-full bg-ref-bg" style={{ width: w(r.before_min) }} />
-              <span className="text-xs text-ink-muted">{r.before_min}분</span>
+              <div className="h-3 rounded-full bg-ref-bg" style={{ width: w(secOf(r.before_sec, r.before_min)) }} />
+              <span className="shrink-0 whitespace-nowrap text-xs text-ink-muted">{fmtDur(secOf(r.before_sec, r.before_min))}</span>
             </div>
             <div className="flex items-center gap-2">
-              <div className="h-3 rounded-full bg-primary-700" style={{ width: w(r.after_min) }} />
-              <span className="text-xs font-semibold text-ink">{r.after_min}분</span>
+              <div className="h-3 rounded-full bg-primary-700" style={{ width: w(secOf(r.after_sec, r.after_min)) }} />
+              <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-ink">{fmtDur(secOf(r.after_sec, r.after_min))}</span>
             </div>
           </div>
         </div>
@@ -94,7 +101,7 @@ export function DashboardView({ wsId, data, ops, listAll, caseEnabled, revision,
   const { search_time: st, eval: ev, logs, queries, no_evidence: noEv, resolve_time: rt, reused } = data;
   // 탐색 시간은 측정 전 null 로 온다 → "—"
   const hasSt = !!st && st.before_min != null && st.after_min != null;
-  const reduce = hasSt ? Math.round((1 - st.after_min / st.before_min) * 100) : null;
+  const reduce = hasSt ? (st.reduction_pct ?? Math.round((1 - st.after_min / st.before_min) * 100)) : null;
   const fmt = (v: number | null) => (v == null ? "—" : v.toFixed(2));
   const fbTotal = data.feedback.up + data.feedback.down;
   const unanswered = (title: string, hint: string, empty: string) => (
@@ -122,7 +129,7 @@ export function DashboardView({ wsId, data, ops, listAll, caseEnabled, revision,
       {/* ① 성능 지표 — 평가셋 · 실험으로 따로 잰 값(eval_runs)과 실사용 응답 시간 */}
       <Section title="성능 지표" hint={`평가셋과 비교 실험으로 따로 측정한 값입니다${ev.run_at ? ` · 답변 품질 측정 ${fmtAt(ev.run_at)}` : ""}`}>
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <Kpi label="평균 정보 탐색 시간" value={hasSt ? <>{st.before_min}<span className="mx-1 text-ink-muted">→</span>{st.after_min}분</> : "—"} sub={reduce === null ? "측정 전" : `기존 검색 대비 -${reduce}%`} subTone="primary" sample={data.is_sample} />
+          <Kpi label="평균 정보 탐색 시간" value={hasSt ? <>{fmtDur(secOf(st.before_sec, st.before_min))}<span className="mx-1 text-ink-muted">→</span>{fmtDur(secOf(st.after_sec, st.after_min))}</> : "—"} sub={reduce === null ? "측정 전" : `기존 검색 대비 -${reduce}%`} subTone="primary" sample={data.is_sample} />
           <Kpi label="근거 충실도 (Faithfulness)" value={fmt(ev.faithfulness)} sub="근거로 뒷받침되는 문장의 비율 · 최고 1.00" sample={data.is_sample} />
           <Kpi label="질문 적합도 (Answer Relevance)" value={fmt(ev.answer_relevance)} sub="질문에 맞는 답인지 · 높을수록 좋음" sample={data.is_sample} />
           <Kpi label="첫 응답 시간" value={data.latency_ms.first_token ? `${(data.latency_ms.first_token / 1000).toFixed(1)}초` : "—"} sub={data.latency_ms.first_token ? "답이 나오기 시작할 때까지 · 실사용 평균" : "측정 전"} />
