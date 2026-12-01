@@ -132,7 +132,7 @@ export function DashboardView({ wsId, data, ops, listAll, caseEnabled, revision,
           <Kpi label="평균 정보 탐색 시간" value={hasSt ? <>{fmtDur(secOf(st.before_sec, st.before_min))}<span className="mx-1 text-ink-muted">→</span>{fmtDur(secOf(st.after_sec, st.after_min))}</> : "—"} sub={reduce === null ? "측정 전" : `기존 검색 대비 -${reduce}%`} subTone="primary" sample={data.is_sample} />
           <Kpi label="근거 충실도 (Faithfulness)" value={fmt(ev.faithfulness)} sub="근거로 뒷받침되는 문장의 비율 · 최고 1.00" sample={data.is_sample} />
           <Kpi label="질문 적합도 (Answer Relevance)" value={fmt(ev.answer_relevance)} sub="질문에 맞는 답인지 · 높을수록 좋음" sample={data.is_sample} />
-          <Kpi label="첫 응답 시간" value={data.latency_ms.first_token ? `${(data.latency_ms.first_token / 1000).toFixed(1)}초` : "—"} sub={data.latency_ms.first_token ? "답이 나오기 시작할 때까지 · 실사용 평균" : "측정 전"} />
+          <Kpi label="첫 응답 시간" value={data.latency_ms.first_token ? `${(data.latency_ms.first_token / 1000).toFixed(1)}초` : "—"} sub={data.latency_ms.first_token ? "답이 나오기 시작할 때까지 · 최근 30일 중간값" : "측정 전"} />
         </div>
         <RetrievalCard r={data.retrieval} />
         <Card className="p-6">
