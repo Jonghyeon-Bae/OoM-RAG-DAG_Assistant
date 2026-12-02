@@ -36,6 +36,11 @@ interface Turn {
   vote: 1 | -1 | null; // 도움 여부 → PATCH /sessions/{id} (실서버 POST /api/feedback)
   fromHistory?: boolean; // 검색 내역에서 다시 연 턴
 }
+// 답변이 실제로 인용한 규정 번호(P…). null = 아직 모름(답변 중이거나 인용 정보가 없는 기록) — 모를 때는 "쓰임 / 안 쓰임"을 가르지 않는다.
+// 서버는 답변을 쓰기 전에 검색된 조문을 먼저 보내므로, 답변이 그 조문을 쓰지 않아도 policy 에는 남는다(#163)
+const citedPolicyOf = (t: Turn | undefined): string[] | null => (!t || t.status === "streaming" || !t.citations ? null : t.citations.verified.filter((r) => r.startsWith("P")));
+// 처음 보여 줄 조문: 인용된 것이 있으면 그 가운데 첫째, 없으면 검색된 첫째
+const firstPolicyRef = (t: Turn | undefined): string | null => { const c = citedPolicyOf(t); return (c && t?.policy.find((p) => c.includes(p.ref))?.ref) || t?.policy[0]?.ref || null; };
 const blank = (query = ""): Turn => ({ status: "idle", query, askedAt: new Date().toISOString(), sessionId: null, stages: {}, intent: null, mode: null, policy: [], chain: null, text: "", citations: null, done: null, error: null, vote: null });
 
 // 화면 세션: 이 워크스페이스에서 주고받은 턴 목록. 현재 턴이 마지막 원소
@@ -258,23 +263,26 @@ export function AssistantScreen({ ws }: { ws: Workspace }) {
   };
   const sourceIndex = sourceTurn ?? state.turns.length - 1;
   const sourceOf = state.turns[sourceIndex];
-  const shownRef = activeRef ?? sourceOf?.policy[0]?.ref ?? null; // 패널이 실제로 보여 주는 근거 번호 (고른 게 없으면 첫 근거)
+  const shownRef = activeRef ?? firstPolicyRef(sourceOf); // 패널이 실제로 보여 주는 근거 번호 (고른 게 없으면 첫 근거)
   // 규정 원문 창(반투명) 열기. 지금은 문서의 글 전체, 문서가 PDF 로 확정되면 PDF (PolicyDocDialog 안에서 바꾼다)
   const openDoc = (source: PolicyRef) => setDoc({ open: true, source });
   // 답변 아래 버튼: 그 답변의 근거를 연다. 다른 답변의 근거로 바뀔 때만 고른 조문·기록을 처음으로 되돌린다
   const openEvidence = (index: number, turn: Turn, what: EvidenceTab | "doc") => {
     const same = index === sourceIndex;
-    if (!same) { setActiveRef(turn.policy[0]?.ref ?? null); setActiveNode(null); }
+    if (!same) { setActiveRef(firstPolicyRef(turn)); setActiveNode(null); }
     setSourceTurn(index === state.turns.length - 1 ? null : index);
     if (what === "doc") {
       // "원문 전체 보기"(폰·PC 공통): 문서 원문 창(반투명)을 연다. 고른 조문이 있으면 그 조문을, 없으면 첫 조문을 표시한다
-      const source = (same ? turn.policy.find((p) => p.ref === activeRef) : undefined) ?? turn.policy[0];
+      const source = (same ? turn.policy.find((p) => p.ref === activeRef) : undefined) ?? turn.policy.find((p) => p.ref === firstPolicyRef(turn)) ?? turn.policy[0];
       if (source) openDoc(source);
       setSheet((s) => ({ ...s, tab: "policy" })); // 창 뒤의 오른쪽 칸도 규정 탭으로 맞춰 둔다
       return;
     }
     setSheet({ open: isNarrow(), tab: what }); // "해결 흐름 보기" · "규정 원문 보기" — PC: 오른쪽 칸의 탭을 바꾼다 · 폰: 근거 창을 그 탭으로 연다
   };
+  // 원문 창에 띄운 조문이 그 답변에 쓰이지 않은(검색만 된) 조문인가
+  const docCited = citedPolicyOf(sourceOf);
+  const docUnused = !!doc.source && !!docCited && !docCited.includes(doc.source.ref);
   // 근거 내용: PC 의 오른쪽 칸과 폰의 근거 창이 같은 것을 보여 준다
   const evidence = {
     tab: sheet.tab,
@@ -282,7 +290,7 @@ export function AssistantScreen({ ws }: { ws: Workspace }) {
     flowCount: sourceOf?.chain?.nodes.length ?? 0,
     policyCount: sourceOf?.policy.length ?? 0,
     flow: sourceOf?.chain ? <FlowView turn={sourceOf} wsId={ws.id} selectedId={activeNode ?? undefined} /> : null,
-    policy: sourceOf?.policy.length ? <SourceViewer bare sources={sourceOf.policy} activeRef={activeRef} onSelect={setActiveRef} current={!sourceOf.fromHistory && sourceOf.status === "done"} onOpenFile={openDoc} answer={sourceOf.status === "streaming" ? undefined : sourceOf.text} /> : null,
+    policy: sourceOf?.policy.length ? <SourceViewer bare sources={sourceOf.policy} activeRef={shownRef} cited={citedPolicyOf(sourceOf) ?? undefined} onSelect={setActiveRef} current={!sourceOf.fromHistory && sourceOf.status === "done"} onOpenFile={openDoc} answer={sourceOf.status === "streaming" ? undefined : sourceOf.text} /> : null,
   };
   return (
     <main className="grid flex-1 items-start gap-4 p-3 sm:gap-6 md:p-6 lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_600px] xl:p-8">
@@ -358,7 +366,8 @@ export function AssistantScreen({ ws }: { ws: Workspace }) {
       <EvidenceSheet open={sheet.open && !!sourceOf} onClose={() => setSheet((s) => ({ ...s, open: false }))} query={sourceOf?.query ?? ""} {...evidence} />
 
       {/* 규정 원문 창 (폰·PC 공통, 반투명 배경) */}
-      <PolicyDocDialog wsId={ws.id} open={doc.open} source={doc.source} onClose={() => setDoc((d) => ({ ...d, open: false }))} />
+      <PolicyDocDialog wsId={ws.id} open={doc.open} source={doc.source} onClose={() => setDoc((d) => ({ ...d, open: false }))}
+        {...(docUnused && doc.source ? { muted: true, hitLabel: `규정 ${doc.source.ref.slice(1)} · 검색된 조문(답변에 쓰이지 않음)`, description: "규정 원문 전체입니다. 검색된 조문의 위치를 표시했습니다 — 이 답변에는 쓰이지 않은 조문입니다." } : {})} />
     </main>
   );
 }
@@ -460,6 +469,11 @@ function FlowView({ turn, wsId, selectedId }: { turn: Turn; wsId: number; select
 function AnswerCard({ turn, collapsed, highlighted, activeRef, onOpen, onCite, onEvidence, onVote, onRetry, registerHref }: { turn: Turn; collapsed: boolean; highlighted: boolean; activeRef: string | null; onOpen: () => void; onCite: (ref: string) => void; onEvidence: (what: EvidenceTab | "doc") => void; onVote: (v: 1 | -1 | null) => void; onRetry?: () => void; registerHref?: string }) {
   const [open, setOpen] = useState(!collapsed);
   const [why, setWhy] = useState(false); // 근거 확인 표시의 이유 펼침
+  // 검색은 됐지만 답변이 한 건도 인용하지 않은 경우: 조문을 근거처럼 늘어놓지 않고 한 줄로 접어 둔다(#163)
+  const citedP = citedPolicyOf(turn);
+  const noneCited = !!citedP && citedP.length === 0 && turn.policy.length > 0;
+  const [showUnused, setShowUnused] = useState(false);
+  const showPolicy = turn.policy.length > 0 && (!noneCited || showUnused);
   const trust = trustOf(turn);
   const TrustIcon = trustIcon[trust.level];
   const c = turn.citations;
@@ -522,32 +536,38 @@ function AnswerCard({ turn, collapsed, highlighted, activeRef, onOpen, onCite, o
       {turn.text ? <div>{render(turn.text)}</div> : turn.status === "streaming" ? <p className="text-sm text-ink-muted">검색 중…</p> : null}
 
       {/* 찾은 규정 목록: 누르면 그 조문이 근거 칸(폰은 근거 창)에 열린다. 진한 색 = 지금 보고 있는 조문, 파란 테두리 = 답변에 인용된 조문 */}
-      {turn.policy.length > 0 && (
+      {noneCited && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-ref-bg px-3 py-2 text-xs text-ink-muted">
+          <span>검색된 조문 {turn.policy.length}개 — 답변에는 쓰이지 않았습니다.</span>
+          <button type="button" aria-expanded={showUnused} onClick={() => setShowUnused((v) => !v)} className="font-medium text-primary-700 hover:underline">{showUnused ? "접기" : "검색된 조문 보기"}</button>
+        </div>
+      )}
+      {showPolicy && (
         <div className="mt-3 flex flex-wrap gap-2">
           {turn.policy.map((p) => (
-            <button key={p.chunk_id} type="button" onClick={() => onCite(p.ref)} className={cn("rounded-full border px-3 py-1 text-xs transition-colors", p.ref === activeRef ? "border-primary-700 bg-primary-700 text-white" : c?.verified.includes(p.ref) ? "border-primary-400 bg-primary-50 text-primary-700" : "border-border text-ink-muted")}>
+            <button key={p.chunk_id} type="button" onClick={() => onCite(p.ref)} className={cn("rounded-full border px-3 py-1 text-xs transition-colors", p.ref === activeRef ? (noneCited ? "border-ref bg-ref-bg text-ink" : "border-primary-700 bg-primary-700 text-white") : c?.verified.includes(p.ref) ? "border-primary-400 bg-primary-50 text-primary-700" : "border-border text-ink-muted")} title={citedP && !citedP.includes(p.ref) ? "검색됐지만 답변에 쓰이지 않은 조문" : undefined}>
               규정 {p.ref.slice(1)} · {p.doc_title} {p.version} · {shortArticle(p.article_label)}{p.page != null && ` · p.${p.page}`}
             </button>
           ))}
         </div>
       )}      
       {/* 근거는 버튼으로 연다 (폰·PC 공통). 있는 근거만 버튼이 나온다 */}
-      {(chain || turn.policy.length > 0) && (
+      {(chain || showPolicy) && (
         <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {chain && (
-            <button type="button" onClick={() => onEvidence("flow")} className={cn("flex h-14 items-center justify-center gap-2 rounded-xl bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-800 sm:px-6", !turn.policy.length && "col-span-2")}>
+            <button type="button" onClick={() => onEvidence("flow")} className={cn("flex h-14 items-center justify-center gap-2 rounded-xl bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-800 sm:px-6", !showPolicy && "col-span-2")}>
               <GitBranch className="size-5 shrink-0" aria-hidden />
               <span className="flex flex-col items-start leading-tight"><span className="text-sm font-bold">해결 흐름 보기</span><span className="text-xs text-primary-200">기록 {chain.nodes.length}개</span></span>
             </button>
           )}
-          {turn.policy.length > 0 && (
-            <button type="button" onClick={() => onEvidence("policy")} className="flex h-14 items-center justify-center gap-2 rounded-xl bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-800 sm:px-6">
+          {showPolicy && (
+            <button type="button" onClick={() => onEvidence("policy")} className={cn("flex h-14 items-center justify-center gap-2 rounded-xl sm:px-6", noneCited ? "border border-border bg-card text-ink hover:bg-ref-bg" : "bg-primary-700 text-white hover:bg-primary-800 active:bg-primary-800")}>
               <FileText className="size-5 shrink-0" aria-hidden />
-              <span className="flex flex-col items-start leading-tight"><span className="text-sm font-bold">규정 원문 보기</span><span className="text-xs text-primary-200">조문 {turn.policy.length}개</span></span>
+              <span className="flex flex-col items-start leading-tight"><span className="text-sm font-bold">{noneCited ? "검색된 조문 보기" : "규정 원문 보기"}</span><span className={cn("text-xs", noneCited ? "text-ink-muted" : "text-primary-200")}>{noneCited ? `${turn.policy.length}개 · 답변에 쓰이지 않음` : citedP && citedP.length < turn.policy.length ? `인용 ${citedP.length}개 · 함께 검색 ${turn.policy.length - citedP.length}개` : `조문 ${turn.policy.length}개`}</span></span>
             </button>
           )}
           {/* 문서 전체를 반투명 창으로 연다. 위 두 버튼과 하는 일이 달라서 색을 다르게 한다(흰 바탕 + 테두리) */}
-          {turn.policy.length > 0 && (
+          {showPolicy && (
             <button type="button" onClick={() => onEvidence("doc")} className={cn("flex h-14 items-center justify-center gap-2 rounded-xl border border-primary-400 bg-card text-primary-700 hover:bg-primary-50 active:bg-primary-100 sm:px-6", chain && "col-span-2")}>
               <BookOpen className="size-5 shrink-0" aria-hidden />
               <span className="flex flex-col items-start leading-tight"><span className="text-sm font-bold">원문 전체 보기</span><span className="text-xs text-ink-muted">문서 전체에서 보기</span></span>

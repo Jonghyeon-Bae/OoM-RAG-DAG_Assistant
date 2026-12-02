@@ -12,7 +12,8 @@ import type { PolicyChunk, PolicyRef } from "@/lib/types/domain";
 // 답변에 쓰인 조문은 반투명 노란색으로 칠하고 그 위치로 바로 이동한다.
 // 지금은 문서의 글 조각(GET /documents/{id}/chunks)으로 그린다. 문서가 PDF 로 확정되면 DocBody 만 PDF 뷰어로 바꾸면 된다(창 · 제목 · 닫기는 그대로).
 // hitLabel · description = 답변이 아닌 곳(기록 카드의 근거 조문)에서 열 때의 문구
-export function PolicyDocDialog({ wsId, source, open, onClose, hitLabel, description }: { wsId: number; source: PolicyRef | null; open: boolean; onClose: () => void; hitLabel?: string; description?: string }) {
+// muted = 표시한 조문이 답변에 쓰이지 않은 경우(검색만 된 조문) — 노란 강조 대신 옅은 회색으로 위치만 알린다
+export function PolicyDocDialog({ wsId, source, open, onClose, hitLabel, description, muted }: { wsId: number; source: PolicyRef | null; open: boolean; onClose: () => void; hitLabel?: string; description?: string; muted?: boolean }) {
   return (
     <Dialog.Root open={open && !!source} onOpenChange={(next) => { if (!next) onClose(); }}>
       <Dialog.Portal>
@@ -25,7 +26,7 @@ export function PolicyDocDialog({ wsId, source, open, onClose, hitLabel, descrip
             </div>
             <Dialog.Close aria-label="닫기" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-50 text-ink hover:bg-primary-100"><X className="size-5" /></Dialog.Close>
           </div>
-          {source && <DocBody key={`${source.doc_id}-${source.chunk_id}`} wsId={wsId} source={source} hitLabel={hitLabel} />}
+          {source && <DocBody key={`${source.doc_id}-${source.chunk_id}`} wsId={wsId} source={source} hitLabel={hitLabel} muted={muted} />}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
@@ -33,7 +34,7 @@ export function PolicyDocDialog({ wsId, source, open, onClose, hitLabel, descrip
 }
 
 // 문서 본문. PDF 로 바꿀 때 이 컴포넌트만 교체한다
-function DocBody({ wsId, source, hitLabel }: { wsId: number; source: PolicyRef; hitLabel?: string }) {
+function DocBody({ wsId, source, hitLabel, muted }: { wsId: number; source: PolicyRef; hitLabel?: string; muted?: boolean }) {
   const [chunks, setChunks] = useState<PolicyChunk[] | null>(null); // null = 불러오는 중
   const markRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -56,8 +57,8 @@ function DocBody({ wsId, source, hitLabel }: { wsId: number; source: PolicyRef; 
         {chunks.map((c, i) => {
           const hit = isHit(c);
           return (
-            <section key={c.id} ref={i === first ? markRef : undefined} className={cn("rounded-lg px-3 py-2", hit && "bg-yellow-300/35 shadow-[inset_3px_0_0_var(--color-warn)]")}>
-              {i === first && <span className="mb-1 inline-block rounded-full bg-primary-700 px-2 py-0.5 text-xs font-semibold text-white">{hitLabel ?? `규정 ${source.ref.slice(1)} · 답변에 쓰인 조문`}</span>}
+            <section key={c.id} ref={i === first ? markRef : undefined} className={cn("rounded-lg px-3 py-2", hit && (muted ? "bg-ref-bg shadow-[inset_3px_0_0_var(--color-ref)]" : "bg-yellow-300/35 shadow-[inset_3px_0_0_var(--color-warn)]"))}>
+              {i === first && <span className={cn("mb-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold text-white", muted ? "bg-ref" : "bg-primary-700")}>{hitLabel ?? `규정 ${source.ref.slice(1)} · 답변에 쓰인 조문`}</span>}
               {c.article_label !== chunks[i - 1]?.article_label && <h3 className="text-sm font-bold text-ink">{c.article_label}</h3>}
               {/* 글은 ①②③ 항마다 한 문단, 표("| 칸 |" 줄)는 표로 */}
               {policyBlocks(c.text, isFirstPiece(c.id)).map((b, j) => b.kind === "table" ? (

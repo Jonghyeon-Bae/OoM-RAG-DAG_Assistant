@@ -10,9 +10,12 @@ import { citedSentences, isFirstPiece, partsOf, policyBlocks, usedParts } from "
 // JSON 근거 카드 (03 안건 A). 청크 텍스트를 ①②③ 항 단위로 쪼개 보여 준다. 표("| 칸 |" 줄)는 표로 그린다. react-pdf 원문은 Tier 2.
 // answer: 그 답변의 글. 넘기면 답변 문장과 글이 겹치는 항(표는 줄)만 답변과 같은 색으로 칠하고 그 자리로 옮긴다.
 //         서버가 알려 주는 값이 아니라 글자 겹침으로 고른 추정이다(lib/policyText) — 그래서 카드 아래에 그렇게 적는다
+// cited: 답변이 실제로 인용한 규정 번호. 넘기면 인용되지 않은(검색만 된) 조문을 그렇게 표시한다. 안 넘기면(답변 중 · 옛 기록) 가르지 않는다
 // bare: 근거 창(폰) 안에 넣을 때 — 바깥 테두리와 제목 줄을 뺀다(창에 이미 제목이 있다)
 // onOpenFile: PDF 원문 보기를 여는 함수. 넘기지 않으면 "원문 전체 보기" 버튼이 꺼진 채로 남는다
-export function SourceViewer({ sources, activeRef, onSelect, context, current, bare, onOpenFile, answer }: { sources: PolicyRef[]; activeRef: string | null; onSelect: (ref: string) => void; context?: { query: string; onBack?: () => void }; current?: boolean; bare?: boolean; onOpenFile?: (source: PolicyRef) => void; answer?: string }) {
+export function SourceViewer({ sources, activeRef, onSelect, context, current, bare, onOpenFile, answer, cited }: { sources: PolicyRef[]; activeRef: string | null; onSelect: (ref: string) => void; context?: { query: string; onBack?: () => void }; current?: boolean; bare?: boolean; onOpenFile?: (source: PolicyRef) => void; answer?: string; cited?: string[] }) {
+  const isCited = (ref: string) => cited === undefined || cited.includes(ref);
+  const noneCited = cited !== undefined && cited.length === 0;
   const active = sources.find((s) => s.ref === activeRef) ?? sources[0];
   const blocks = active ? policyBlocks(active.text, isFirstPiece(active.chunk_id)) : [];
   const parts = partsOf(blocks); // 항 하나 · 표의 한 줄이 조각 하나
@@ -41,7 +44,7 @@ export function SourceViewer({ sources, activeRef, onSelect, context, current, b
       {!bare && (
         <div className="flex items-center justify-between border-b border-border pb-3">
           <h2 className="font-bold text-ink">규정 원문</h2>
-          <Chip tone="primary" className="text-xs" title="답변에 인용된 조항을 항 단위로 보여줍니다">인용된 조항</Chip>
+          {noneCited ? <Chip className="text-xs" title="질문으로 검색됐지만 답변에는 쓰이지 않은 조항입니다">검색된 조항</Chip> : <Chip tone="primary" className="text-xs" title="답변에 인용된 조항을 항 단위로 보여줍니다">인용된 조항</Chip>}
         </div>
       )}
 
@@ -55,10 +58,11 @@ export function SourceViewer({ sources, activeRef, onSelect, context, current, b
         <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-ink-muted">답변에 인용된 규정 조항이 여기에 표시됩니다.</div>
       ) : (
         <>
+          {noneCited && <p className="rounded-lg bg-ref-bg px-3 py-2 text-xs leading-relaxed text-ink">답변이 인용한 조문이 없습니다. 아래는 질문으로 검색된 조문이며 <b>답변의 근거가 아닙니다.</b></p>}
           <div className="flex flex-wrap gap-2">
             {sources.map((s) => (
               // 제목을 "·"로 자르지 않는다 — 새 규정 제목에 "·"가 들어 있어("배포·장애 대응 운영지침") 앞 단어만 남았다(#098). 길면 말줄임 + 툴팁
-              <button key={s.ref} type="button" onClick={() => onSelect(s.ref)} title={`${s.doc_title} ${s.article_label}`} className={cn("max-w-full truncate rounded-full px-3 py-1.5 text-xs font-medium transition-colors", s.ref === active?.ref ? "bg-primary-700 text-white" : "bg-ref-bg text-ref hover:bg-primary-100")}>
+              <button key={s.ref} type="button" onClick={() => onSelect(s.ref)} title={`${s.doc_title} ${s.article_label}${isCited(s.ref) ? "" : " — 검색됐지만 답변에 쓰이지 않은 조문"}`} className={cn("max-w-full truncate rounded-full px-3 py-1.5 text-xs font-medium transition-colors", s.ref === active?.ref ? (isCited(s.ref) ? "bg-primary-700 text-white" : "bg-ref text-white") : isCited(s.ref) ? "bg-ref-bg text-ref hover:bg-primary-100" : "border border-dashed border-border text-ink-muted hover:bg-ref-bg")}>
                 규정 {s.ref.slice(1)} · {shortArticle(s.article_label)}{s.page != null && ` p.${s.page}`}
               </button>
             ))}
@@ -68,6 +72,7 @@ export function SourceViewer({ sources, activeRef, onSelect, context, current, b
             <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">{active.doc_title} {active.version}{current && <span title="답변 시점에 검색 대상인 유효한 판입니다. 폐기·개정된 판은 검색되지 않습니다" className="rounded-full bg-success-bg px-2 py-0.5 font-medium text-success">현재 시행 중</span>}</div>
               <div className="text-base font-bold text-ink">{active.article_label}</div>
+              {!isCited(active.ref) && <span className="w-fit rounded-full bg-ref-bg px-2 py-0.5 text-xs font-medium text-ref">검색된 조문 · 이 답변에는 쓰이지 않았습니다</span>}
               <div ref={bodyRef} className="flex flex-col gap-2">
                 {blocks.map((b, i) => b.kind === "table" ? (
                   <div key={i} className="flex flex-col gap-1.5">
